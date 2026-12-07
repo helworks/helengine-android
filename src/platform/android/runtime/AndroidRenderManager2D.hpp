@@ -22,6 +22,8 @@ namespace helengine::android {
         ::RuntimeTexture* BuildTextureFromCooked(HeCppString path, ::IContentStreamSource* source) override;
         /// Visits one camera's ordered 2D queue within its pixel viewport.
         void DrawCamera(::ICamera* camera, VkRect2D viewport);
+        /// Appends the engine badge after every scene batch at the swapchain's physical resolution.
+        void DrawDebugBuildIndicator();
         /// Dispatches each generated drawable to its engine-owned drawing entry point.
         void Visit(::IDrawable2D* drawable) override;
         /// Emits a transformed sprite quad with its authored source rectangle and tint.
@@ -37,7 +39,7 @@ namespace helengine::android {
     private:
         /// Appends a transformed textured quad to an existing batch.
         void AppendQuad(SceneBatch& batch, ::Entity* parent, ::RealEvaluation x, ::RealEvaluation y, ::RealEvaluation width, ::RealEvaluation height, ::float4 source, ::byte4 color);
-        /// Converts a local UI coordinate to clip space using the parent transform and camera viewport.
+        /// Converts local UI coordinates, or physical screen coordinates for a null parent, to clip space.
         SceneVertex Vertex(::Entity* parent, ::RealEvaluation x, ::RealEvaluation y, ::RealEvaluation u, ::RealEvaluation v, ::byte4 color);
         /// Attaches the current drawable's authored clipping intersection before submitting its geometry.
         void Submit(SceneBatch batch);

@@ -123,6 +123,7 @@ namespace helengine::android {
         { const AndroidTraceSection phase("HelEngine.Core.Update"); Engine->Update(elapsed); }
         { const AndroidTraceSection phase("HelEngine.Core.Draw"); Engine->Draw(); }
         { const AndroidTraceSection phase("HelEngine.Overlay.Build"); Overlay.Draw(); }
+        Overlay.DrawDebugBuildIndicator();
         Renderer.DrawFrame();
         { const AndroidTraceSection phase("HelEngine.Scene.Commit"); Engine->CompleteFrameBoundary(); }
         std::string activeScenes;

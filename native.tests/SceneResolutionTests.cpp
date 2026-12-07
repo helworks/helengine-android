@@ -16,7 +16,8 @@ public:
         OrderedCameraOverlays();
         CamerasWithoutColorClears();
         DepthOnlyCameraAndStorageReuse();
-        std::cout<<"7 native scene-resolution tests passed.\n";
+        FinalBadgeAfterEveryCamera();
+        std::cout<<"8 native scene-resolution tests passed.\n";
     }
 private:
     /// Throws with the behavioral expectation rather than depending on debug-only assertions.
@@ -130,6 +131,21 @@ private:
             SceneFramePlanner::Build(batches,plan);
             Check(plan.data()==storage,"Warm scene planning must reuse its command storage.");
         }
+    }
+    /// A final six-command badge stays above both camera composites, including a last camera with no scene UI.
+    static void FinalBadgeAfterEveryCamera() {
+        using namespace helengine::android;
+        std::vector<ScenePlanTestBatch> batches{{true,true,true,true},{false,false,false,false},{true,true,false,true}};
+        for (int index=0;index<6;++index) batches.push_back({false,false,false,false});
+        std::vector<SceneFrameCommand> plan;
+        SceneFramePlanner::Build(batches,plan);
+        VerifyScopes(plan);
+        const auto composite=Find(plan,SceneFrameOperation::CompositeWorld,2);
+        for (std::size_t batch=3;batch<9;++batch) {
+            Check(Find(plan,SceneFrameOperation::DrawOverlay,batch)>composite,"Every badge primitive must follow the last camera's native composite.");
+            if (batch>3) Check(Find(plan,SceneFrameOperation::DrawOverlay,batch)>Find(plan,SceneFrameOperation::DrawOverlay,batch-1),"Badge background and glyphs must retain insertion order.");
+        }
+        Check(plan.back().Operation==SceneFrameOperation::EndPresentation,"The badge must complete before final presentation ends.");
     }
 };
 

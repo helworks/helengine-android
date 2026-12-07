@@ -1,4 +1,6 @@
 #include "AndroidRenderManager2D.hpp"
+#include "RenderCommandList2D.hpp"
+#include "RenderCommand2DType.hpp"
 #include "AndroidRuntimeTexture.hpp"
 #include "android_asset_reader.hpp"
 #include "TextureAsset.hpp"
@@ -56,6 +58,34 @@ namespace helengine::android {
         Viewport=viewport; Scissor=viewport;
         if (camera->get_RenderQueue2D()) camera->get_RenderQueue2D()->VisitOrdered(this);
     }
+    /// Copies the borrowed badge commands into native-resolution, depth-free Vulkan overlay batches.
+    void AndroidRenderManager2D::DrawDebugBuildIndicator() {
+        const auto size = Renderer.GetExtent();
+        auto* commands = BuildDebugBuildIndicatorCommands(static_cast<int32_t>(size.width), static_cast<int32_t>(size.height));
+        if (!commands) return;
+        Viewport = {{0, 0}, size};
+        Scissor = Viewport;
+        for (int32_t index = 0; index < commands->get_Count(); ++index) {
+            SceneBatch batch{};
+            batch.Viewport = Viewport;
+            batch.DepthTest = false;
+            if (commands->GetCommandType(index) == ::RenderCommand2DType::RoundedRect) {
+                const auto payload = commands->GetRoundedRectPayloadIndex(index);
+                const auto bounds = commands->GetRoundedRectBounds(payload);
+                AppendQuad(batch, nullptr, bounds.X, bounds.Y, bounds.Z, bounds.W, ::float4(0, 0, 1, 1), commands->GetRoundedRectFillColor(payload));
+            } else if (commands->GetCommandType(index) == ::RenderCommand2DType::GlyphQuad) {
+                const auto payload = commands->GetGlyphQuadPayloadIndex(index);
+                auto* texture = dynamic_cast<AndroidRuntimeTexture*>(commands->GetGlyphQuadTexture(payload));
+                if (!texture || !texture->Image) throw std::runtime_error("Android debug badge requires a live Android font atlas.");
+                batch.Texture = texture->Image;
+                const auto bounds = commands->GetGlyphQuadBounds(payload);
+                AppendQuad(batch, nullptr, bounds.X, bounds.Y, bounds.Z, bounds.W, commands->GetGlyphQuadSourceRect(payload), commands->GetGlyphQuadColor(payload));
+            } else {
+                throw std::runtime_error("Android debug badge received an unsupported command.");
+            }
+            Submit(std::move(batch));
+        }
+    }
     void AndroidRenderManager2D::Visit(::IDrawable2D* drawable) {
         if (!drawable || !drawable->get_Parent() || !drawable->get_Parent()->get_IsHierarchyEnabled()) return;
         ClipBuilder.BuildClipChain(drawable,&ClipChain);
@@ -72,9 +102,12 @@ namespace helengine::android {
     }
     void AndroidRenderManager2D::Submit(SceneBatch batch) { batch.HasScissor=true; batch.Scissor=Scissor; Renderer.Submit(std::move(batch)); }
     SceneVertex AndroidRenderManager2D::Vertex(::Entity* parent, ::RealEvaluation x, ::RealEvaluation y, ::RealEvaluation u, ::RealEvaluation v, ::byte4 color) {
-        const auto matrix=parent->get_WorldTransformMatrix();
-        auto screenX=x*matrix.M11+y*matrix.M21+matrix.M41;
-        auto screenY=x*matrix.M12+y*matrix.M22+matrix.M42;
+        auto screenX=x, screenY=y;
+        if (parent) {
+            const auto matrix=parent->get_WorldTransformMatrix();
+            screenX=x*matrix.M11+y*matrix.M21+matrix.M41;
+            screenY=x*matrix.M12+y*matrix.M22+matrix.M42;
+        }
         // SceneVertex is a fixed float32 Vulkan vertex layout; keep arithmetic in the selected Real policy until packing.
         return {{static_cast<float>(2*screenX/Viewport.extent.width-1),static_cast<float>(2*screenY/Viewport.extent.height-1),0,1},
             {color.X/255.0f,color.Y/255.0f,color.Z/255.0f,color.W/255.0f},{static_cast<float>(u),static_cast<float>(v)}};
