@@ -59,6 +59,10 @@ if(HELENGINE_CORE_CPP_ROOT)
     target_link_libraries(helengine_android PRIVATE aaudio games-controller::paddleboat_static)
     target_include_directories(helengine_android PRIVATE "${HELENGINE_CORE_CPP_ROOT}")
     target_compile_definitions(helengine_android PRIVATE HELENGINE_ANDROID_GAME=1)
+    # NDK r27's libc++ 18 lacks std::atomic_ref and floating-point std::from_chars used by generated runtime headers.
+    target_compile_options(helengine_android PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:-include>"
+        "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/platform/android/runtime/AndroidLibcxxCompat.hpp>")
     set_source_files_properties("${HELENGINE_CORE_CPP_ROOT}/helengine_core_unity.cpp" PROPERTIES COMPILE_OPTIONS "-w")
     set_source_files_properties("${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c" PROPERTIES COMPILE_OPTIONS "-w")
 endif()
