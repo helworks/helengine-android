@@ -57,7 +57,7 @@ public sealed class AndroidPlatformAssetBuilder : IPlatformAssetBuilder {
             BaseColorA = color.Length == 9 ? Convert.ToByte(color.Substring(7, 2), 16) : (byte)255,
             TextureRelativePath = texturePath
         };
-        return new PlatformMaterialCookResult(AndroidMaterialParametersSerializer.Serialize(material, request.FieldValues), []);
+        return new PlatformMaterialCookResult(AndroidMaterialParametersSerializer.Serialize(material, request.FieldValues, request.NumericPolicy), []);
     }
 
     /// <summary>Uses the editor's cooked texture dependency path and rejects unresolved ids or paths outside packaged content.</summary>

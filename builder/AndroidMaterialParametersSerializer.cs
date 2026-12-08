@@ -13,9 +13,10 @@ public static class AndroidMaterialParametersSerializer {
     /// <summary>Writes the common dependency-readable material followed by the native Vulkan shading parameters.</summary>
     /// <param name="material">Common cooked material record consumed by the engine and dependency packager.</param>
     /// <param name="fields">Resolved authored schema values for Android.</param>
+    /// <param name="numericPolicy">Numeric contract of the consuming build, written into the shared material record.</param>
     /// <returns>A complete Android cooked material file.</returns>
-    public static byte[] Serialize(PlatformMaterialAsset material, IReadOnlyDictionary<string, string> fields) {
-        byte[] common = global::helengine.files.AssetSerializer.SerializeToBytes(material);
+    public static byte[] Serialize(PlatformMaterialAsset material, IReadOnlyDictionary<string, string> fields, NumericPrecisionPolicy numericPolicy) {
+        byte[] common = global::helengine.files.AssetSerializer.SerializeToBytes(material, numericPolicy);
         using MemoryStream stream = new();
         stream.Write(common);
         using EngineBinaryWriter writer = EngineBinaryWriter.Create(stream, EngineBinaryEndianness.LittleEndian);
