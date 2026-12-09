@@ -14,4 +14,6 @@ public class NativeActivity extends Activity {
     protected void onPause() {}
     /** Desktop destruction has no Android glue thread. */
     protected void onDestroy() {}
+    /** Desktop focus changes have no Android glue thread. */
+    public void onWindowFocusChanged(boolean hasFocus) {}
 }
