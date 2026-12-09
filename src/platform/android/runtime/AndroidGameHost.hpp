@@ -73,5 +73,7 @@ namespace helengine::android {
         std::uint64_t Frames = 0;
         /// Last published scene-id sequence, used to log real scene transitions once.
         std::string ReportedScenes;
+        /// Game picture rectangle last published to the engine window and input mapping.
+        AndroidGameArea PublishedArea{};
     };
 }

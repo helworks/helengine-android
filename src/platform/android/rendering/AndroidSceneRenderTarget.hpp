@@ -18,10 +18,11 @@ namespace helengine::android {
         /// Checks scaling and sampled-attachment support without allocating or mutating resources.
         static void ValidateSupport(AndroidVulkanDevice& device,const AndroidVulkanSwapchain& swapchain,double scale);
         /// Builds a complete candidate target; failure leaves the renderer's previous target untouched.
-        void Initialize(AAssetManager* assets,const AndroidVulkanSwapchain& swapchain,double scale);
+        /// @param outputArea Surface rectangle holding the game picture; the scaled target covers exactly this area.
+        void Initialize(AAssetManager* assets,const AndroidVulkanSwapchain& swapchain,VkRect2D outputArea,double scale);
         /// Begins transparent world color while preserving depth between this frame's cameras.
         void BeginWorld(VkCommandBuffer command,bool clearFrameDepth);
-        /// Composites only the camera region onto the preserved native-resolution presentation image.
+        /// Composites only the camera region (in game-area pixels) onto the preserved native-resolution presentation image.
         void Composite(VkCommandBuffer command,VkRect2D cameraViewport);
         /// Gets the internal pixel dimensions without changing the engine's physical window size.
         VkExtent2D GetExtent() const { return Extent; }
@@ -41,8 +42,10 @@ namespace helengine::android {
         AndroidVulkanDevice& Device;
         /// Rounded internal color and depth dimensions.
         VkExtent2D Extent{};
-        /// Unscaled output dimensions used by the fullscreen composite viewport.
+        /// Unscaled game picture dimensions used by the composite viewport.
         VkExtent2D OutputExtent{};
+        /// Game picture origin on the presentation surface.
+        VkOffset2D OutputOffset{};
         /// Sampled world color attachment.
         VkImage Color=VK_NULL_HANDLE;
         /// Device-local world color storage.

@@ -38,14 +38,25 @@ namespace helengine::android {
         check_vulkan(vkGetPhysicalDeviceSurfaceSupportKHR(Device.GetPhysicalDevice(), Device.GetQueueFamily(), Surface, &supported), "vkGetPhysicalDeviceSurfaceSupportKHR");
         if (!supported) throw std::runtime_error("Selected Vulkan queue cannot present to the replacement Android surface.");
         Swapchain.Initialize(Surface, Window, ContentExtent);
+        UpdateGameArea();
         FramePacer.Initialize(Swapchain.GetSwapchain(),Window);
 #if HELENGINE_ANDROID_GAME
-        SceneGpu.Initialize(Assets, Swapchain);
+        SceneGpu.Initialize(Assets, Swapchain, GetGameRectangle());
         if (SceneRenderScale<1.0) SceneTarget=CreateSceneRenderTarget(SceneRenderScale);
 #else
         Pipeline.Initialize(Assets, Swapchain);
 #endif
         WindowReady = true;
+    }
+
+    void AndroidVulkanRenderer::UpdateGameArea() {
+        const auto surface=Swapchain.GetExtent();
+        const auto area=AndroidGameArea::Compute(surface.width,surface.height,GameScreenFit);
+        if (area==GameArea) return;
+        GameArea=area;
+        __android_log_print(ANDROID_LOG_INFO, "HelengineAndroid", "Android game area: %ux%u at %d,%d on surface %ux%u (%s).",
+            area.Width, area.Height, area.X, area.Y, surface.width, surface.height,
+            GameScreenFit==AndroidScreenFit::Fixed16By9 ? "fixed 16:9" : "fill screen");
     }
 
     void AndroidVulkanRenderer::DetachWindow() {
@@ -72,9 +83,10 @@ namespace helengine::android {
         FramePacer.Reset();
         Swapchain.Reset();
         Swapchain.Initialize(Surface, Window, ContentExtent);
+        UpdateGameArea();
         FramePacer.Initialize(Swapchain.GetSwapchain(),Window);
 #if HELENGINE_ANDROID_GAME
-        SceneGpu.Initialize(Assets, Swapchain);
+        SceneGpu.Initialize(Assets, Swapchain, GetGameRectangle());
         if (SceneRenderScale<1.0) SceneTarget=CreateSceneRenderTarget(SceneRenderScale);
 #else
         Pipeline.Initialize(Assets, Swapchain);
@@ -105,7 +117,7 @@ namespace helengine::android {
 
     std::unique_ptr<AndroidSceneRenderTarget> AndroidVulkanRenderer::CreateSceneRenderTarget(double scale) {
         auto candidate=std::make_unique<AndroidSceneRenderTarget>(Device);
-        candidate->Initialize(Assets,Swapchain,scale);
+        candidate->Initialize(Assets,Swapchain,GetGameRectangle(),scale);
         return candidate;
     }
 
@@ -119,7 +131,7 @@ namespace helengine::android {
         }
         SceneTarget=std::move(candidate);
         SceneRenderScale=scale;
-        const auto physical=Swapchain.GetExtent();
+        const auto physical=GetExtent();
         const auto internal=SceneTarget?SceneTarget->GetExtent():physical;
         __android_log_print(ANDROID_LOG_INFO,"HelengineAndroid","Android 3D render scale applied: scale=%.3f scene=%ux%u output=%ux%u.",
             scale,internal.width,internal.height,physical.width,physical.height);
@@ -131,14 +143,23 @@ namespace helengine::android {
     }
 
     void AndroidVulkanRenderer::BeginPresentation(VkCommandBuffer command,std::uint32_t image,bool resume) {
+        const auto surface=Swapchain.GetExtent();
+        const bool bars=!GameArea.CoversSurface(surface.width,surface.height);
         VkClearValue clears[2]{};
-        clears[0].color=ClearColor; clears[1].depthStencil={1,0};
+        // Bars outside the game picture are black; the picture itself starts from the scene clear color.
+        if (bars) clears[0].color={{0,0,0,1}}; else clears[0].color=ClearColor;
+        clears[1].depthStencil={1,0};
         VkRenderPassBeginInfo begin{};
         begin.sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         begin.renderPass=resume?Swapchain.GetLoadRenderPass():Swapchain.GetRenderPass();
-        begin.framebuffer=Swapchain.GetFramebuffer(image); begin.renderArea.extent=Swapchain.GetExtent();
+        begin.framebuffer=Swapchain.GetFramebuffer(image); begin.renderArea.extent=surface;
         begin.clearValueCount=2; begin.pClearValues=clears;
         vkCmdBeginRenderPass(command,&begin,VK_SUBPASS_CONTENTS_INLINE);
+        if (bars && !resume) {
+            VkClearAttachment picture{}; picture.aspectMask=VK_IMAGE_ASPECT_COLOR_BIT; picture.clearValue.color=ClearColor;
+            VkClearRect rectangle{GetGameRectangle(),0,1};
+            vkCmdClearAttachments(command,1,&picture,1,&rectangle);
+        }
     }
 
     void AndroidVulkanRenderer::RecordSceneFrame(VkCommandBuffer command,std::uint32_t image) {
@@ -154,17 +175,17 @@ namespace helengine::android {
             switch (step.Operation) {
                 case SceneFrameOperation::BeginPresentation: BeginPresentation(command,image,false); break;
                 case SceneFrameOperation::ClearCameraColor:
-                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,Swapchain.GetExtent(),true,false); break;
+                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,GetGameRectangle(),true,false); break;
                 case SceneFrameOperation::EndPresentation: vkCmdEndRenderPass(command); break;
                 case SceneFrameOperation::BeginWorld:
                     SceneTarget->BeginWorld(command,clearFrameDepth); clearFrameDepth=false; break;
                 case SceneFrameOperation::DrawWorld:
-                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,SceneTarget->GetExtent(),false,true); break;
+                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,VkRect2D{{0,0},SceneTarget->GetExtent()},false,true); break;
                 case SceneFrameOperation::EndWorld: vkCmdEndRenderPass(command); break;
                 case SceneFrameOperation::ResumePresentation: BeginPresentation(command,image,true); break;
                 case SceneFrameOperation::CompositeWorld: SceneTarget->Composite(command,SceneBatches.at(step.BatchIndex).Viewport); break;
                 case SceneFrameOperation::DrawOverlay:
-                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,Swapchain.GetExtent(),true,true); break;
+                    SceneGpu.RecordBatch(command,SceneBatches,step.BatchIndex,GetGameRectangle(),true,true); break;
             }
         }
     }

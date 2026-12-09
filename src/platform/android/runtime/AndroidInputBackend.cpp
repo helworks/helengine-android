@@ -35,19 +35,23 @@ namespace helengine::android {
         const auto action=AMotionEvent_getAction(event)&AMOTION_EVENT_ACTION_MASK;
         if (AMotionEvent_getPointerCount(event)==0) return false;
         int x=std::lround(AMotionEvent_getX(event,0)),y=std::lround(AMotionEvent_getY(event,0));
+        // A mouse over the bars reports its game-area position but never presses or scrolls the game.
+        const auto& area=Area.GetArea();
+        const bool inside=area.Width==0 || area.Contains(x,y);
+        x-=area.X; y-=area.Y;
         if (Pointer.Connected && action!=AMOTION_EVENT_ACTION_DOWN) { Pointer.DeltaX+=x-Pointer.X; Pointer.DeltaY+=y-Pointer.Y; }
         Pointer.Connected=true; Pointer.IsTouch=false; Pointer.X=x; Pointer.Y=y;
-        int buttons=AMotionEvent_getButtonState(event);
+        int buttons=inside?AMotionEvent_getButtonState(event):0;
         Pointer.SetButtonDown(::InputPointerButton::Primary,(buttons&AMOTION_EVENT_BUTTON_PRIMARY)!=0);
         Pointer.SetButtonDown(::InputPointerButton::Secondary,(buttons&AMOTION_EVENT_BUTTON_SECONDARY)!=0);
-        Pointer.ScrollDelta+=std::lround(AMotionEvent_getAxisValue(event,AMOTION_EVENT_AXIS_VSCROLL,0)*120);
+        if (inside) Pointer.ScrollDelta+=std::lround(AMotionEvent_getAxisValue(event,AMOTION_EVENT_AXIS_VSCROLL,0)*120);
         return true;
     }
     bool AndroidInputBackend::HandleTouchEvent(AInputEvent* event) {
         const int32_t nativeAction=AMotionEvent_getAction(event);
         const int32_t action=nativeAction&AMOTION_EVENT_ACTION_MASK;
         if (action==AMOTION_EVENT_ACTION_CANCEL) {
-            Touches.CancelAll(); PrimaryTouchId=-1; PendingPrimaryPress=false;
+            Touches.CancelAll(); Area.Reset(); PrimaryTouchId=-1; PendingPrimaryPress=false;
             Pointer.IsTouch=true; Pointer.SetButtonDown(::InputPointerButton::Primary,false);
             return true;
         }
@@ -65,8 +69,10 @@ namespace helengine::android {
         }
         for (std::size_t index=0;index<count;++index) {
             const int32_t id=AMotionEvent_getPointerId(event,index);
-            const int32_t x=std::lround(AMotionEvent_getX(event,index));
-            const int32_t y=std::lround(AMotionEvent_getY(event,index));
+            int32_t x=0,y=0;
+            // Contacts that start on the bars never reach the game; the rest are reported in game-area pixels.
+            if (!Area.Accept(id,begin && index==actionIndex,end && index==actionIndex,
+                    std::lround(AMotionEvent_getX(event,index)),std::lround(AMotionEvent_getY(event,index)),x,y)) continue;
             const float pressure=AMotionEvent_getPressure(event,index);
             if (begin && index==actionIndex) {
                 const bool first=Touches.get_ActiveTouchCount()==0;
@@ -92,8 +98,14 @@ namespace helengine::android {
         Pointer.DeltaX+=x-Pointer.X; Pointer.DeltaY+=y-Pointer.Y; Pointer.X=x; Pointer.Y=y;
         if (released) { Pointer.SetButtonDown(::InputPointerButton::Primary,false); PrimaryTouchId=-1; }
     }
+    void AndroidInputBackend::SetGameArea(const AndroidGameArea& area) {
+        if (area==Area.GetArea()) return;
+        Touches.CancelAll(); PrimaryTouchId=-1; PendingPrimaryPress=false;
+        Pointer.SetButtonDown(::InputPointerButton::Primary,false); Pointer.SetButtonDown(::InputPointerButton::Secondary,false);
+        Area.SetArea(area);
+    }
     void AndroidInputBackend::Reset() {
-        Touches.CancelAll(); PrimaryTouchId=-1;
+        Touches.CancelAll(); Area.Reset(); PrimaryTouchId=-1;
         Pointer.Buttons=0; Pointer.DeltaX=Pointer.DeltaY=Pointer.ScrollDelta=0; PendingPrimaryPress=false;
         Gamepads.Reset();
     }

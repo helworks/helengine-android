@@ -70,7 +70,8 @@ namespace helengine::android {
         /// Releases all device resources after pending work completes.
         ~AndroidSceneGpu();
         /// Creates pipeline and descriptor resources compatible with the current swapchain.
-        void Initialize(AAssetManager* assets, const AndroidVulkanSwapchain& swapchain);
+        /// @param outputArea Surface rectangle holding the game picture; batch viewports are relative to its origin.
+        void Initialize(AAssetManager* assets, const AndroidVulkanSwapchain& swapchain, VkRect2D outputArea);
         /// Releases only pipelines tied to the swapchain, preserving resident textures and vertex storage.
         void ResetPipelines();
         /// Waits for device work, releases rebuildable frame arenas and retires textures without a live source owner.
@@ -80,8 +81,10 @@ namespace helengine::android {
         /// Records triangle batches into the active render pass.
         void Record(VkCommandBuffer command, const std::vector<SceneBatch>& batches);
         /// Records one original batch into a physical or scaled target without changing its geometry or uniform offsets.
+        /// @param target Pixels receiving the game picture in the bound attachment: the game area on the presentation
+        /// image, or the whole scaled world target.
         void RecordBatch(VkCommandBuffer command,const std::vector<SceneBatch>& batches,std::size_t index,
-            VkExtent2D target,bool allowColorClear,bool allowDepthClear);
+            VkRect2D target,bool allowColorClear,bool allowDepthClear);
         /// Renders directional caster geometry before the presentation render pass begins.
         void RecordShadows(VkCommandBuffer command,const std::vector<SceneBatch>& batches);
     private:
@@ -160,8 +163,10 @@ namespace helengine::android {
         VkDeviceSize LightingStride=0;
         /// Attachment encoding copied from each replacement swapchain.
         bool SurfaceSrgb=false;
-        /// Original display size retained for full-resolution layout, projection and overlay coordinates.
+        /// Game picture size retained for full-resolution layout, projection and overlay coordinates.
         VkExtent2D OutputExtent{};
+        /// Game picture origin on the presentation surface.
+        VkOffset2D OutputOffset{};
         /// Original vertex-buffer offsets indexed identically to each prepared batch's uniform data.
         std::vector<std::uint32_t> FirstVertices;
         /// Command pool for synchronous load-time image uploads.

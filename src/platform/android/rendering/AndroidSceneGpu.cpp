@@ -40,10 +40,10 @@ namespace helengine::android {
         check_vulkan(vkCreateShaderModule(Device.GetDevice(), &create, nullptr, &shader), "vkCreateShaderModule(scene)");
         return shader;
     }
-    void AndroidSceneGpu::Initialize(AAssetManager* assets, const AndroidVulkanSwapchain& swapchain) {
+    void AndroidSceneGpu::Initialize(AAssetManager* assets, const AndroidVulkanSwapchain& swapchain, VkRect2D outputArea) {
         const auto device = Device.GetDevice();
         SurfaceSrgb=swapchain.IsSrgb();
-        OutputExtent=swapchain.GetExtent();
+        OutputExtent=outputArea.extent; OutputOffset=outputArea.offset;
         if (!DescriptorLayout) {
             VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
             VkDescriptorSetLayoutCreateInfo descriptor{};
@@ -312,7 +312,7 @@ namespace helengine::android {
         }
     }
     void AndroidSceneGpu::Record(VkCommandBuffer command, const std::vector<SceneBatch>& batches) {
-        for (std::size_t index=0;index<batches.size();++index) RecordBatch(command,batches,index,OutputExtent,true,true);
+        for (std::size_t index=0;index<batches.size();++index) RecordBatch(command,batches,index,VkRect2D{OutputOffset,OutputExtent},true,true);
     }
     VkRect2D AndroidSceneGpu::MapRectangle(VkRect2D rectangle,VkExtent2D source,VkExtent2D target) {
         if (source.width==target.width && source.height==target.height) return rectangle;
@@ -326,11 +326,16 @@ namespace helengine::android {
         return {{static_cast<std::int32_t>(left),static_cast<std::int32_t>(top)},{right-left,bottom-top}};
     }
     void AndroidSceneGpu::RecordBatch(VkCommandBuffer command,const std::vector<SceneBatch>& batches,std::size_t batchIndex,
-        VkExtent2D target,bool allowColorClear,bool allowDepthClear) {
+        VkRect2D target,bool allowColorClear,bool allowDepthClear) {
         VkDeviceSize offset = 0;
         if (VertexBuffer) vkCmdBindVertexBuffers(command,0,1,&VertexBuffer,&offset);
         const auto& batch=batches.at(batchIndex);
-        const auto mappedViewport=MapRectangle(batch.Viewport,OutputExtent,target);
+        const auto place=[&](VkRect2D rectangle) {
+            rectangle=MapRectangle(rectangle,OutputExtent,target.extent);
+            rectangle.offset.x+=target.offset.x; rectangle.offset.y+=target.offset.y;
+            return rectangle;
+        };
+        const auto mappedViewport=place(batch.Viewport);
         if (!mappedViewport.extent.width || !mappedViewport.extent.height) return;
         if ((allowColorClear && batch.ClearColor) || (allowDepthClear && batch.ClearDepth)) {
             VkClearAttachment attachments[2]{}; std::uint32_t count=0;
@@ -355,7 +360,7 @@ namespace helengine::android {
         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_GRAPHICS,Layout,0,4,sets,1,&lightingOffset);
         VkViewport viewport{static_cast<float>(mappedViewport.offset.x),static_cast<float>(mappedViewport.offset.y),
             static_cast<float>(mappedViewport.extent.width),static_cast<float>(mappedViewport.extent.height),0,1};
-        const auto scissor=batch.HasScissor?MapRectangle(batch.Scissor,OutputExtent,target):mappedViewport;
+        const auto scissor=batch.HasScissor?place(batch.Scissor):mappedViewport;
         if (!scissor.extent.width || !scissor.extent.height) return;
         vkCmdSetViewport(command,0,1,&viewport); vkCmdSetScissor(command,0,1,&scissor);
         vkCmdDraw(command,static_cast<std::uint32_t>(batch.Vertices.size()),1,FirstVertices.at(batchIndex),0);

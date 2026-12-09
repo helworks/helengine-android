@@ -68,7 +68,9 @@ namespace helengine::android {
             startup=requestedStartup;
         }
         options->set_SceneCatalog(new ::RuntimeSceneCatalog(catalog));
+        // The engine window is the game picture (Renderer.GetExtent), not the whole surface; see GameScreenFit.
         auto size=Renderer.GetExtent(); Meshes.AddWindow(0,size.width,size.height);
+        PublishedArea=Renderer.GetGameArea(); Input.SetGameArea(PublishedArea);
         ReportDisplayDensity();
         Engine->Initialize(&Meshes,&Overlay,&Input,new ::PlatformInfo("Android","Vulkan"),options);
         Audio.Initialize(); Engine->SetAudioBackend(&Audio);
@@ -91,6 +93,7 @@ namespace helengine::android {
         if (Engine) {
             auto size=Renderer.GetExtent();
             Meshes.OnWindowResize(0,size.width,size.height);
+            PublishedArea=Renderer.GetGameArea(); Input.SetGameArea(PublishedArea);
             ReportDisplayDensity();
         }
     }
@@ -117,6 +120,8 @@ namespace helengine::android {
     void AndroidGameHost::Frame() {
         const AndroidTraceSection trace("HelEngine.Frame");
         if (!Engine) throw std::runtime_error("Cannot update Android before engine initialization.");
+        // A swapchain recreated inside the renderer (out-of-date surface) can move the game picture.
+        if (Renderer.GetGameArea()!=PublishedArea) Resize();
         const auto now=std::chrono::steady_clock::now();
         const double elapsed=std::chrono::duration<double>(now-PreviousFrame).count(); PreviousFrame=now;
         Renderer.BeginSceneFrame();

@@ -7,6 +7,7 @@
 #include "AndroidSceneRenderTarget.hpp"
 #include "SceneFrameCommand.hpp"
 #include "AndroidFramePacer.hpp"
+#include "../runtime/AndroidGameArea.hpp"
 
 namespace helengine::android {
     /// Presents the native Vulkan probe while keeping device and surface ownership separate across Android lifecycle events.
@@ -32,8 +33,13 @@ namespace helengine::android {
         void DrawFrame();
         /// Clears retained frame geometry and releases rebuildable GPU arenas on the renderer's owning thread.
         AndroidMemoryTrimResult TrimUnusedResources();
-        /// Returns current pixel dimensions for engine window and camera layout.
-        VkExtent2D GetExtent() const { return Swapchain.GetExtent(); }
+        /// How the game picture uses the surface. Temporary default: an exact 16:9 picture centred with black bars, so
+        /// recordings are 16:9 on very wide or tall phones. Set to AndroidScreenFit::FillScreen to use the whole surface.
+        static constexpr AndroidScreenFit GameScreenFit=AndroidScreenFit::Fixed16By9;
+        /// Returns the game picture's pixel dimensions for engine window, camera and UI layout (not the whole surface).
+        VkExtent2D GetExtent() const { return {GameArea.Width,GameArea.Height}; }
+        /// Returns where the game picture sits on the surface, for mapping pointer input into game pixels.
+        const AndroidGameArea& GetGameArea() const { return GameArea; }
         /// Removes the preceding engine frame's queued geometry before collecting the next draw.
         void BeginSceneFrame() { SceneBatches.clear(); }
         /// Appends one authored drawable's triangles in render-queue order.
@@ -54,6 +60,10 @@ namespace helengine::android {
     private:
         /// Recreates the swapchain and its graphics pipeline while preserving the device and surface.
         void RecreateSwapchain();
+        /// Recomputes the game picture rectangle from the current swapchain size and GameScreenFit.
+        void UpdateGameArea();
+        /// Gets the game picture rectangle in Vulkan form.
+        VkRect2D GetGameRectangle() const { return {{GameArea.X,GameArea.Y},{GameArea.Width,GameArea.Height}}; }
         /// Creates an independently owned target candidate without mutating the renderer's active configuration.
         std::unique_ptr<AndroidSceneRenderTarget> CreateSceneRenderTarget(double scale);
         /// Opens either the initial clear pass or a compatible continuation preserving native-resolution content.
@@ -92,6 +102,8 @@ namespace helengine::android {
         ANativeWindow* Window = nullptr;
         /// Latest drawable layout size reported by Android, or zero until its first content-layout callback.
         VkExtent2D ContentExtent{};
+        /// Surface rectangle receiving the game picture; zero until a swapchain exists.
+        AndroidGameArea GameArea{};
         /// Whether all resources required for drawing are initialized for the current native window.
         bool WindowReady = false;
     };

@@ -9,9 +9,9 @@ namespace helengine::android {
     AndroidSceneRenderTarget::AndroidSceneRenderTarget(AndroidVulkanDevice& device) : Device(device) {}
     AndroidSceneRenderTarget::~AndroidSceneRenderTarget() { Reset(); }
 
-    void AndroidSceneRenderTarget::Initialize(AAssetManager* assets,const AndroidVulkanSwapchain& swapchain,double scale) {
+    void AndroidSceneRenderTarget::Initialize(AAssetManager* assets,const AndroidVulkanSwapchain& swapchain,VkRect2D outputArea,double scale) {
         ValidateSupport(Device,swapchain,scale);
-        OutputExtent=swapchain.GetExtent();
+        OutputExtent=outputArea.extent; OutputOffset=outputArea.offset;
         Extent={SceneResolutionMath::ScaleDimension(OutputExtent.width,scale),SceneResolutionMath::ScaleDimension(OutputExtent.height,scale)};
         CreateAttachment(swapchain.GetFormat(),VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,
             Color,ColorMemory,ColorView);
@@ -186,7 +186,9 @@ namespace helengine::android {
     }
 
     void AndroidSceneRenderTarget::Composite(VkCommandBuffer command,VkRect2D cameraViewport) {
-        VkViewport viewport{0,0,static_cast<float>(OutputExtent.width),static_cast<float>(OutputExtent.height),0,1};
+        VkViewport viewport{static_cast<float>(OutputOffset.x),static_cast<float>(OutputOffset.y),
+            static_cast<float>(OutputExtent.width),static_cast<float>(OutputExtent.height),0,1};
+        cameraViewport.offset.x+=OutputOffset.x; cameraViewport.offset.y+=OutputOffset.y;
         vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,Pipeline);
         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_GRAPHICS,Layout,0,1,&Descriptor,0,nullptr);
         vkCmdSetViewport(command,0,1,&viewport); vkCmdSetScissor(command,0,1,&cameraViewport);

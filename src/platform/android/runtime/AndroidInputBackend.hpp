@@ -2,6 +2,7 @@
 #include "IInputBackend.hpp"
 #include "InputTouchTracker.hpp"
 #include "AndroidGamepadBackend.hpp"
+#include "AndroidGameArea.hpp"
 #include <android/input.h>
 #include <android/native_activity.h>
 #include <array>
@@ -23,6 +24,9 @@ namespace helengine::android {
         void Reset();
         /// Forwards real activity start/stop commands to the controller device listener.
         void SetStarted(bool started) { Gamepads.SetStarted(started); }
+        /// Publishes where the game picture sits on the surface; pointer input is reported in game-area pixels and
+        /// touches that start outside it are dropped. Contacts in flight are cancelled because their space changed.
+        void SetGameArea(const AndroidGameArea& area);
     private:
         /// Borrows the environment attached by the renderer on this native host thread.
         static JNIEnv* GetEnvironment(ANativeActivity* activity);
@@ -38,6 +42,8 @@ namespace helengine::android {
         ::InputPointerState Pointer;
         /// Retains a touch press until a frame captures it, including taps whose release arrives in the same event drain.
         bool PendingPrimaryPress = false;
+        /// Maps surface pointer coordinates into the game picture and drops contacts that start on its bars.
+        AndroidGameAreaTouchFilter Area;
         /// Owns standardized physical controller state independently from pointer and touch input.
         AndroidGamepadBackend Gamepads;
         /// Alternating snapshots borrowed by the engine for current/previous frame comparisons.
